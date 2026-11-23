@@ -1,5 +1,7 @@
 :- dynamic caminho_perfil_ativo/1.
 :- dynamic assistiu/2.
+:- dynamic perfil_ativo/1.
+:- dynamic alterado/0.
 
 
 % Cria um arquivo .pl vazio identificado pelo nome inserido pelo usuário
@@ -61,9 +63,45 @@ tratar_opcao(1) :-
     % Verifica se já existe um perfil salvo com esse nome de usuário
     verificar_arquivo_existente(NomeAtom, NomeArquivo, DirArquivo).
 
+% Auxiliáres necessários
+
+alterado :-
+% Registra que o perfil tem mudanças pendentes de gravação e adiciona o fato "alterado" se ele ainda não existir.
+    (    alterado -> true ; assertz(alterado)    ).
+
+assistido(Titulo, Avaliacao) :-
+% Adiciona um anime à lista do perfil ativo apenas na memória e o arquivo em disco só é atualizado quando gravar_perfil for chamado.
+    assertz(assistiu(Titulo, Avaliacao)),
+    alterado.
+
+remover_assistido(Titulo) :-
+% Remove da memória todas as entradas desse título, retractall funciona mesmo que o título não exista.
+    retractall(assistiu(Titulo, _)),
+    alterado.
+
+gravar_perfil :-
+% Reescreve o arquivo do perfil ativo com os fatos assistiu/2 que estão na memória e limpa a marca de 'alterado'.
+    caminho_perfil_ativo(Caminho),
+    setup_call_cleanup(
+    % setup_call_cleanup garante que o arquivo é fechado mesmo se der erro.
+        open(Caminho, write, Out), 
+        forall(assistiu(T, N), format(Out, '~q. ~n', [assistiu(T, N)])),
+        % ~q escreve cada termo de forma que o consult consiga ler de volta (por exemplo, com aspas em títulos que têm espaços).
+        close(Out)
+    ),
+    retractall(alterado).
+
+salvar_alterado :-
+% Grava o perfil apenas quando há mudanças pendentes e um perfil ativo. Se não houver nada a salvar, tem sucesso sem fazer nada, então
+% pode ser chamado com segurança em qualquer ponto do programa.
+        (   alterado, caminho_perfil_ativo(_)
+    -> gravar_perfil,
+        write('Alterações salvas no perfil.'), nl
+    ;   true    ).
 
 % Opção 2: Carregar perfil
 tratar_opcao(2) :-
+    salvar_alterado,
     write('-------- CARREGAR PERFIL --------'), nl,
     
     (   exists_directory('../profiles')
@@ -112,7 +150,6 @@ listar_perfis([H|T], N) :-
     N1 is N + 1,
     listar_perfis(T, N1).
 
-
 % Opção 3: Excluir perfil
 tratar_opcao(3):- 
     write('Qual perfil você gostaria de exluir?'), nl,
@@ -134,7 +171,7 @@ tratar_opcao(3):-
 
 % Opção 4: Meus animes
 
-
+/*
 salvar_anime(Titulo, Avaliacao) :-
     % 1. Recupera o caminho salvo na base dinâmica
     (   caminho_perfil_ativo(CaminhoArquivo)
@@ -148,8 +185,6 @@ salvar_anime(Titulo, Avaliacao) :-
     ;   write('Erro: Nenhum perfil está carregado no momento.'), nl
     ).
 
-
-/*
 salvar_anime(Titulo, Avaliacao):-
     setup_call_cleanup(
     open(caminho_perfil_ativo, append, Stream),
@@ -296,6 +331,6 @@ season_atual(Season, Ano) :-
 
 /* consulta_season("
     query ()")
-8*/ 
+*/ 
 
 % Opção 10: Sugerir animes da próxima season
