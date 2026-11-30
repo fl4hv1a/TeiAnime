@@ -23,7 +23,7 @@ iniciar :-
 menu:-
     repeat,
     nl,
-    write('-------- MENU PRINCIPAL --------'), nl, nl,
+    write('-------- MENU --------'), nl, nl,
     write('[1] Criar perfil'), nl,
     write('[2] Carregar perfil'), nl,
     write('[3] Excluir perfil'), nl,

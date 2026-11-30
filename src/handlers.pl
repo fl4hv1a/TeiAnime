@@ -1,7 +1,29 @@
+:- use_module(library(http/http_json)).
+:- use_module(library(http/http_client)).
+
+:- dynamic avaliacao/3.
+:- dynamic perfil_ativo/1.
 :- dynamic caminho_perfil_ativo/1.
 :- dynamic assistiu/2.
+:- dynamic anime/4, genero/2. 
+:- discontiguous tratar_opcao/1.
 
 
+% Define um novo perfil
+criar_perfil(NomeAtom) :-
+    atom_concat(NomeAtom, '.pl', NomeArquivo),
+    atom_concat('../profiles/', NomeArquivo, CaminhoCompleto),
+
+    retractall(assistiu(_, _)),
+    retractall(perfil_ativo(_)),
+    retractall(caminho_perfil_ativo(_)),
+
+    assertz(perfil_ativo(NomeAtom)),
+    assertz(caminho_perfil_ativo(CaminhoCompleto)),
+
+    format('Perfil "~w" criado temporariamente. Será salvo ao sair.~n', [NomeAtom]).
+
+/*
 % Cria um arquivo .pl vazio identificado pelo nome inserido pelo usuário
 criar_perfil(NomeAtom) :-
     % Cria o caminho para o arquivo .pl com o nome de usuário como identificador
@@ -20,7 +42,7 @@ criar_perfil(NomeAtom) :-
     nl,
     write('Perfil criado com sucesso!'), nl
 .
-
+*/
 
 % Verifica se já existe perfil com o nome de usuário inserido
     % Caso já haja, avisa que já existe perfil com esse nome e volta para o menu principal
@@ -38,17 +60,34 @@ salvar_perfil_ativo(CaminhoCompleto):-
     assertz(caminho_perfil_ativo(CaminhoCompleto))
 .
 
+salvar_perfil_em_disco :-
+    (   caminho_perfil_ativo(CaminhoArquivo)
+    ->  file_directory_name(CaminhoArquivo, Dir),
+        make_directory_path(Dir),
+        setup_call_cleanup(
+            open(CaminhoArquivo, write, Stream),
+            forall(
+                assistiu(Titulo, Avaliacao),
+                format(Stream, 'assistiu(~q, ~q).~n', [Titulo, Avaliacao])
+            ),
+            close(Stream)
+        ),
+        format('Dados salvos em "~w".~n', [CaminhoArquivo])
+    ;   write('Nenhum perfil ativo para salvar no disco.'), nl
+    ).
+
 % _______________________________________________________________________________________________________________________
 %    Tratando as opções de ação
 % -----------------------------------------------------------------------------------------------------------------------
 
 % Opção 0: Salvar e sair (por enquanto só sai, não salva)
 tratar_opcao(0) :- 
+    salvar_perfil_em_disco,
     write('Espero que goste da recomendação!'),
-    !
+    nl
 .
 
-
+/*
 % Opção 1: Criar perfil
 tratar_opcao(1) :-
     write('Insira o nome de usuário: '), nl,
@@ -60,8 +99,25 @@ tratar_opcao(1) :-
 
     % Verifica se já existe um perfil salvo com esse nome de usuário
     verificar_arquivo_existente(NomeAtom, NomeArquivo, DirArquivo).
+*/
 
+% Opção 1: Criar perfil
+tratar_opcao(1) :-
+    write('Insira o nome de usuário: '), nl,
+    read_line_to_string(user_input, NomeString),
+    (   NomeString == ""
+    ->  write('Nome de usuário não pode ser vazio.'), nl
+    ;   atom_string(NomeAtom, NomeString),
+        atom_concat(NomeAtom, '.pl', NomeArquivo),
+        atom_concat('../profiles/', NomeArquivo, DirArquivo),
+        (   exists_file(DirArquivo)
+        ->  format('Aviso: já existe um arquivo "~w" no disco (será sobrescrito apenas se você salvar ao sair).~n', [NomeArquivo])
+        ;   true
+        ),
+        criar_perfil(NomeAtom)
+    ).
 
+/*
 % Opção 2: Carregar perfil
 tratar_opcao(2) :-
     write('-------- CARREGAR PERFIL --------'), nl,
@@ -101,6 +157,42 @@ tratar_opcao(2) :-
     ),
     !,
     nl.
+*/
+
+% Opção 2: Carregar perfil
+tratar_opcao(2) :-
+    write('-------- CARREGAR PERFIL --------'), nl,
+    (   exists_directory('../profiles')
+    ->  directory_files('../profiles', TodosArquivos),
+        include(eh_arquivo_pl, TodosArquivos, Perfis),
+        (   Perfis == []
+        ->  write('Nenhum perfil encontrado.'), nl
+        ;   listar_perfis(Perfis, 1),
+            nl,
+            write('Digite o número do perfil que deseja carregar: '), nl,
+            read_line_to_string(user_input, EscolhaStr),
+            (   number_string(Indice, EscolhaStr),
+                nth1(Indice, Perfis, NomeArquivo)
+            ->  atom_concat('../profiles/', NomeArquivo, CaminhoCompleto),
+
+                % Limpa os dados e o perfil ativo anterior da memória RAM
+                retractall(assistiu(_, _)),
+                retractall(perfil_ativo(_)),
+                retractall(caminho_perfil_ativo(_)),
+
+                % Carrega os fatos do arquivo escolhido para a RAM
+                consult(CaminhoCompleto),
+
+                file_name_extension(NomePerfil, '.pl', NomeArquivo),
+                assertz(perfil_ativo(NomePerfil)),
+                assertz(caminho_perfil_ativo(CaminhoCompleto)),
+
+                format('Perfil "~w" carregado com sucesso!~n', [NomePerfil])
+            ;   write('Opção inválida.'), nl
+            )
+        )
+    ;   write('Diretório de perfis não encontrado.'), nl
+    ).
 
 % Auxiliares necessários
 eh_arquivo_pl(Arquivo) :-
@@ -136,33 +228,16 @@ tratar_opcao(3):-
     % Lista os animes assistidos pelo usuário
 
 tratar_opcao(4):-
-    findall(Titulo, assistiu(Titulo, Avaliacao), Animes),
+    findall(Titulo, assistiu(Titulo, _Avaliacao), Animes),
     write(Animes), nl
 .
 
 salvar_anime(Titulo, Avaliacao) :-
-    % 1. Recupera o caminho salvo na base dinâmica
-    (   caminho_perfil_ativo(CaminhoArquivo)
-    ->  % 2. Abre o arquivo no modo 'append' e escreve o formato desejado (ex: meu_fato(Arg1, Arg2))
-        setup_call_cleanup(
-            open(CaminhoArquivo, append, Stream),
-            format(Stream, 'assistiu(~q, ~q).~n', [Titulo, Avaliacao]),
-            close(Stream)
-        ),
-        format('Fato salvo com sucesso no arquivo do perfil!~n')
-    ;   write('Erro: Nenhum perfil está carregado no momento.'), nl
+    (   perfil_ativo(_)
+    ->  assertz(assistiu(Titulo, Avaliacao)),
+        write('Anime registrado (será salvo ao sair).'), nl
+    ;   write('Erro: crie ou carregue um perfil antes de adicionar animes.'), nl
     ).
-
-
-/*
-salvar_anime(Titulo, Avaliacao):-
-    setup_call_cleanup(
-    open(caminho_perfil_ativo, append, Stream),
-    format(Stream, 'assistiu(~q, ~q).~n', [Titulo, Avaliacao]),
-    close(Stream)
-    )
-.
-*/
 
 % Opção 5: Adicionar anime assitido
 tratar_opcao(5):-
@@ -195,11 +270,8 @@ tratar_opcao(5):-
 
 
 % Opção 8: Sugerir animes populares
-tratar_opcao(8):- use_module(library(http/http_client)).       % Bibliotecas necessárias para fazer requisições HTTP
-:- use_module(library(http/http_json)).
-:- dynamic anime/4, genero/2.                                  % Esses predicados podem ser alterados
-
-write('----- ANIMES POPULARES -----')
+tratar_opcao(8):-       
+write('----- ANIMES POPULARES -----'), nl.
 
 consulta_catalogo("                                            % Consulta GraphQL, que pede animes com id, titulo, genero e ano específico de acordo com cada página, e é ordenado por ID
     query ($page: Int, $perPage: Int){
@@ -215,27 +287,24 @@ consulta_catalogo("                                            % Consulta GraphQ
     }
 ").
 
-buscar_pagina(Pagina, page) :-                                                          % Define o predicado que busca uma página 
+buscar_pagina(Pagina, Page) :-                                                          % Define o predicado que busca uma página 
     consulta_catalogo(Q),
-Corpo = _{query: Q, variables: _{page: Pagina, perPage: 10}},                           % Define o corpo da requisição, a consulta (query) e os valores das variáveis (página pedida e 10 itens por página)
+    Corpo = _{query: Q, variables: _{page: Pagina, perPage: 10}},                           % Define o corpo da requisição, a consulta (query) e os valores das variáveis (página pedida e 10 itens por página)
     http_post('https://graphql.anilist.co', json(Corpo), Resp, [json_object(dict)]),    % Envia POST para a API, transformando Corpo em JSON, em resposta se tem em Resp, e logo depois se converte o JSON em dicionário Prolog
     Page = Resp.data.'Page'.                                                            % Extrai da resposta data -> page
 
 carregar_catalogo(Max) :- carregar(1, Max).                                             % Começa na pag 1 e vai até Max
 
-/* carregar(P, Max) :-
-    P = < Max, !,
+carregar(P, Max) :-
+    P =< Max, !,
     buscar_pagina(P, Page),
     forall(member(M, Page.media), salvar_anime(Titulo, Avaliacao)),
     ( Page.pageInfo.hasNextPage == true
     -> sleep(1), P1 is P + 1, carregar(P1, Max)
     ; true).
-*/
-
-:- dynamic avaliacao/3.
 
 num_avaliacoes(Id, Q) :-
-    aggregate_all(count, avaliacao(_, Id, N), Notas),
+    aggregate_all(count, avaliacao(_, Id, N), Q).
 
 media(Id, Media) :-
     aggregate_all(bag(N), avaliacao(_, Id, N), Notas),
