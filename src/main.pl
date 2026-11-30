@@ -3,7 +3,7 @@
 :- dynamic perfil_ativo/1.
 :- dynamic caminho_perfil_ativo/1.
 :- dynamic assistiu/2.
-:- dynamic salvar_anime/2.
+% :- dynamic salvar_anime/2.
 
 /*
     'ensure_loaded' funciona como um 'import' ou 'include'.
@@ -34,7 +34,7 @@ menu:-
     write('[8] Sugerir animes populares'), nl,
     write('[9] Sugerir animes da season atual'), nl,
     write('[10] Sugerir animes da próxima season'), nl,
-    write('[0] Sair'), nl,
+    write('[0] Salvar e sair'), nl,
 
     write('O que deseja fazer agora?'), nl,
 
