@@ -464,14 +464,12 @@ pegar_top_n([H|T], N, [H|R]) :-
     N1 is N - 1,
     pegar_top_n(T, N1, R).
 
-exibir_recomendacoes([], _, _) :- !, write('Nenhuma recomendação encontrada no momento.'), nl.
-
-exibir_recomendacoes(Top5, TipoFiltro, ValorFiltro) :-
+exibir_recomendacoes([]) :-
+    !,
+    write('Nenhuma recomendação encontrada no momento.'), nl.
+exibir_recomendacoes(Top5) :-
     nl,
-    (   TipoFiltro == popular
-    ->  write('-------- TOP 5 RECOMENDAÇÕES (POPULARES) --------'), nl
-    ;   format('-------- TOP 5 RECOMENDAÇÕES (BASEADO EM ~w: ~w) --------~n', [TipoFiltro, ValorFiltro])
-    ),
+    write('-------- TOP 5 RECOMENDAÇÕES --------'), nl,
     exibir_lista_top5(Top5, 1).
 
 exibir_lista_top5([], _).
@@ -706,13 +704,13 @@ tratar_opcao(6) :-
             coletar_itens_ponderados(Assistidos, ItensPonderados),
             (   ItensPonderados == []
             ->  write('Não foi possível obter gêneros/tags dos animes assistidos na API.'), nl
-            ;   calcular_medias_itens(ItensPonderados, Medias),
-                melhor_filtro_candidatos(Medias, TipoFiltro, ValorFiltro),
-                buscar_candidatos_por_filtro(TipoFiltro, ValorFiltro, Candidatos),
+                ;   calcular_medias_itens(ItensPonderados, Medias),
+                melhores_filtros(Medias, Filtros),
+                exibir_filtros(Filtros),
+                buscar_candidatos_multiplos(Filtros, Candidatos),
                 pontuar_candidatos(Candidatos, Medias, Assistidos, Pontuados),
-                sort(1, @>=, Pontuados, Ordenados),
-                pegar_top_n(Ordenados, 5, Top5),
-                exibir_recomendacoes(Top5, TipoFiltro, ValorFiltro)
+                pegar_top_n(Pontuados, 5, Top5),
+                exibir_recomendacoes(Top5)
             )
         )
     ).
