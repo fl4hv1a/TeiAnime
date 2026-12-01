@@ -33,7 +33,6 @@ menu:-
     write('[7] Sugestão aleatória'), nl,
     write('[8] Sugerir animes populares'), nl,
     write('[9] Sugerir animes da season atual'), nl,
-    write('[10] Sugerir animes da próxima season'), nl,
     write('[0] Salvar e sair'), nl,
 
     write('O que deseja fazer agora?'), nl,
