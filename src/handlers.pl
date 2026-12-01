@@ -7,6 +7,11 @@
 :- dynamic assistiu/2.
 :- dynamic anime/4, genero/2. 
 :- discontiguous tratar_opcao/1.
+:- dynamic popularidade_externa/2.
+:- dynamic titulo_chave/2.
+:- dynamic catalogo_carregado/0.
+
+minimo_avaliacoes(2).  
 
 /*
 -----------------------------------------------------------------------------------
@@ -716,21 +721,67 @@ tratar_opcao(6) :-
     ).
 
 % Opção 7: Sugestão aleatória
+tratar_opcao(7) :-
+    (   \+ perfil_ativo(_)
+    -> write('Erro: Crie ou carregue um perfil antes de pedir uma sugestão.'),
+nl
+    ;   garantir_catalogo
+    -> sugestao_aleatoria
+    ;   write('Não foi possível carregar o catálogo.'), nl
+    ).
 
+sugestao_aleatoria :-
 
-% Opção 8: Sugerir animes populares
-tratar_opcao(8):-       
-write('----- ANIMES POPULARES -----'), nl.
+    % Normaliza os títulos já assistidos para o mesmo formato de título_chave/2
+    findall(Chave,
+        (   assistiu(T, _),
+            normalizar_titulo(T, Chave)
+        ),
+        ChavesAssistidas),
 
-consulta_catalogo("                                            % Consulta GraphQL, que pede animes com id, titulo, genero e ano específico de acordo com cada página, e é ordenado por ID
+    % Coleta os IDs do catálogo cujjo o título não está na lista acima
+    findall(Id,
+        (   anime(Id, _, _, _),
+            \+ ( titulo_chave(Id, C), memberchk(C, ChavesAssistidas) )
+        ),
+        Elegiveis),
+
+    % Sorteia e exibe
+    (   Elegiveis == []
+    ->  write('Não há animes não assistidos disponíveis para sorteio.'), nl
+    ;   length(Elegiveis, Len),
+        random_between(1, Len, Idx),
+        nth1(Idx, Elegiveis, IdSorteado),
+        anime(IdSorteado, Titulo, Gen, Ano),
+        nl, write('-------- RECOMENDADOS --------'), nl,
+        format('  Título: ~w~n', [Titulo]),
+        (   integer(Ano), Ano > 0 -> format('  Ano: ~w~n', [Ano]) ; true ),
+        (   Gen \= desconhecido   -> format('  Gênero: ~w~n', [Gen]) ; true ),
+        (   popularidade_externa(IdSorteado, Pop), integer(Pop)
+        ->  format('  Popularidade AniList: ~D~n', [Pop])
+        ;   true
+        )
+    ).
+
+% Mesma normalização usada por chave_titulo/2 (para casar títulos do usuário com titulo_chave/2)
+normalizar_titulo(Titulo, Chave) :-
+    (   atom(Titulo) -> atom_string(Titulo, S) ; S = Titulo ),
+    string_lower(S, Min),
+    normalize_space(string(Chave), Min).
+
+% Consulta Anilist
+consulta_catalogo("
+% Consulta GraphQL, que pede animes com id, titulo, genero e ano específico de acordo com cada página, e é ordenado por ID
+
     query ($page: Int, $perPage: Int){
         Page(page: $page, perPage: $perPage){
             pageInfo {hasNextPage}
-            media(type: ANIME, sort: ID){
+            media(type: ANIME, sort: POPULARITY_DESC){
                 id
                 title { romaji english }
                 genres
                 seasonYear
+                popularity
             }
         }
     }
@@ -738,45 +789,220 @@ consulta_catalogo("                                            % Consulta GraphQ
 
 buscar_pagina(Pagina, Page) :-                                                          % Define o predicado que busca uma página 
     consulta_catalogo(Q),
-    Corpo = _{query: Q, variables: _{page: Pagina, perPage: 10}},                           % Define o corpo da requisição, a consulta (query) e os valores das variáveis (página pedida e 10 itens por página)
+    Corpo = _{query: Q, variables: _{page: Pagina, perPage: 5}},                           % Define o corpo da requisição, a consulta (query) e os valores das variáveis (página pedida e 10 itens por página)
     http_post('https://graphql.anilist.co', json(Corpo), Resp, [json_object(dict)]),    % Envia POST para a API, transformando Corpo em JSON, em resposta se tem em Resp, e logo depois se converte o JSON em dicionário Prolog
     Page = Resp.data.'Page'.                                                            % Extrai da resposta data -> page
 
-carregar_catalogo(Max) :- carregar(1, Max).                                             % Começa na pag 1 e vai até Max
+carregar_catalogo(Max) :- carregar(1, Max).                                            % Começa na pag 1 e vai até Max
+
+carregar_api(MaxPaginas) :-
+    retractall(anime(_, _, _, _)),
+    retractall(genero(_, _)),
+    retractall(popularidade_externa(_, _)),
+    retractall(titulo_chave(_, _)),
+    carregar(1, MaxPaginas).
 
 carregar(P, Max) :-
     P =< Max, !,
     buscar_pagina(P, Page),
-    forall(member(M, Page.media), salvar_anime(Titulo, Avaliacao)),
+    forall(member(M, Page.media), salvar_anime_api(M)),
     ( Page.pageInfo.hasNextPage == true
     -> sleep(1), P1 is P + 1, carregar(P1, Max)
     ; true).
+carregar(_, _).
 
-num_avaliacoes(Id, Q) :-
-    aggregate_all(count, avaliacao(_, Id, N), Q).
+guardar_anime_api(M) :-
+    Id = M.id,
+    Tit = M.title,
+    Generos = M.genres,
+    ( string(Tit.english) -> T = Tit.english ; T = Tit.romaji ),
+    ( integer(M.seasonYear) -> Ano = M.seasonYear ; Ano = 0 ),
+    ( integer(M.popularity) -> Pop = M.popularity ; Pop = 0 ),
+    (   Generos = [G|_]
+    ->  string_lower(G, GL), atom_string(Gen, GL)
+    ;   Gen = desconhecido ),
+    assertz(anime(Id, T, Gen, Ano)),
+    assertz(popularidade_externa(Id, Pop)),
+    forall(member(G2, Generos),
+            ( string_lower(G2, L), atom_string(A, L),
+            assertz(genero(Id, A)) )),
+    % chaves para casar com os títulos digitados pelos usuários
+    forall(( member(Campo, [english, romaji]),
+            get_dict(Campo, Tit, Nome), string(Nome) ),
+            ( chave_titulo(Nome, Chave),
+            assertz(titulo_chave(Id, Chave)) )).
 
-media(Id, Media) :-
-    aggregate_all(bag(N), avaliacao(_, Id, N), Notas),
+chave_titulo(Texto, Chave) :-
+    string_lower(Texto, Min),
+    normalize_space(string(Chave), Min).
+
+garantir_catalogo :-
+    (   catalogo_carregado
+        -> true
+    ;   catch(carregar_api(2), _, fail),
+        assertz(catalogo_carregado)
+    ).
+
+% Notas de todos os usuários para esse anime (casando pelos dois títulos)
+avaliacoes(Id, Notas) :-
+    findall(C, titulo_chave(Id, C), Cs0),
+    sort(Cs0, Cs),                      % evita contar duas vezes se os títulos forem iguais
+    findall(N, (member(C, Cs), avaliacao(_, C, N) ), Notas).    
+
+media_anime(Id, Media, Q) :-
+    avaliacoes(Id, Notas),
     Notas \= [],
     sum_list(Notas, S),
     length(Notas, Q),
     Media is S/Q.
     
-/* populares(K, Top) :-
-    findall(M-T, 
-        (anime(Id, T, _,_), 
-        num_avaliacoes(Id, Q), Q >= 3, 
-        media(Id, M)), 
-        Pares),
-    sort(0, @>=, Pares, Ordenados),
-    length(Ordenados, Tam),
-    Min is min(K, Tam),
-    length(Top, Min),
-    append(Top, _, Ordenados).
-*/
+primeiros(K, Lista, Top) :-
+    length(Lista, Tam),
+    N is min(K, Tam),
+    length(Top, N),
+    append(Top, _, Lista).
 
+ranking_sistema(K, Top) :-
+    minimo_avaliacoes(Min),
+    findall(M-Q-Id,
+            ( anime(Id, _, _, _),
+            media_anime(Id, M, Q),
+            Q >= Min ),
+            Pares),
+    sort(0, @>=, Pares, Ordenados),
+    primeiros(K, Ordenados, Top).
+
+ranking_anilist(K, Excluir, Top) :- 
+% Lista 2: mais populares na AniList, sem repetir os da lista 1 (Pop-Id)
+    
+    findall(Pop-Id,
+            ( popularidade_externa(Id, Pop),
+            \+ memberchk(Id, Excluir) ),
+            Pares),
+    sort(0, @>=, Pares, Ordenados),
+    primeiros(K, Ordenados, Top).
+
+
+% Opção 8: Sugerir animes populares
+tratar_opcao(8):-       
+write('----- ANIMES POPULARES -----'), nl,
+    (   garantir_catalogo
+    ->  carregar_avaliacoes_do_sistema,
+        ranking_sistema(5, TopSis),
+        findall(Id, member(_-_-Id, TopSis), Ids),
+        ranking_anilist(10, Ids, TopApi),
+        nl, write('>> Mais bem avaliados pelos usuários do sistema:'), nl,
+        exibir_sistema(TopSis),
+        nl, write('>> Mais populares na AniList:'), nl,
+        exibir_api(TopApi, 1)
+    ;   write('Não foi possível acessar a AniList. Verifique sua conexão.'), nl
+    ).
+
+    exibir_sistema([]) :- !,
+        write('Ainda não há avaliações suficientes dos usuários.'), nl.
+    exibir_sistema(Top) :- exibir_sis(Top, 1).
+
+    exibir_sis([], _).
+    exibir_sis([M-Q-Id|Resto], N) :-
+        anime(Id, T, _, _),
+        format('[~w] ~w  (média ~1f, ~w avaliações)~n', [N, T, M, Q]),
+        N1 is N + 1,
+        exibir_sis(Resto, N1).
+
+    exibir_api([], _).
+    exibir_api([Pop-Id|Resto], N) :-
+        anime(Id, T, _, _),
+        format('[~w] ~w  (~D usuários na AniList)~n', [N, T, Pop]),
+        N1 is N + 1,
+        exibir_api(Resto, N1).
+
+% Descobre estação e ano correntes (hemisfério norte, padrão AniList)
+season_atual(Estacao, Ano) :-
+    get_time(TS),
+    stamp_date_time(TS, date(Ano, Mes, _, _, _, _, _, _, _), local),
+    (   Mes =< 3  -> Estacao = "WINTER"
+    ;   Mes =< 6  -> Estacao = "SPRING"
+    ;   Mes =< 9  -> Estacao = "SUMMER"
+    ;   Estacao = "FALL"
+    ).
 
 % Opção 9: Sugerir animes da season atual
+tratar_opcao(9) :-
+    write('----- ANIMES DA SEASON ATUAL -----'), nl,
+    season_atual(Estacao, Ano),
+    format('Consultando ~w ~w no AniList...~n', [Estacao, Ano]),
+    (   buscar_animes_season(Estacao, Ano, Candidatos),
+        Candidatos \= []
+    ->  nl,
+        write('>> Em exibição / recém-lançados nesta temporada (ordem: popularidade):'), nl,
+        exibir_season(Candidatos, 1)
+    ;   write('Não foi possível obter animes da season atual (rede ou API).'), nl
+    ).
+
+buscar_animes_season(Estacao, Ano, Candidatos) :-
+    Query = "
+        query ($season: MediaSeason, $seasonYear: Int, $perPage: Int) {
+            Page(perPage: $perPage) {
+                media(type: ANIME, season: $season, seasonYear: $seasonYear,
+                    sort: POPULARITY_DESC) {
+                    title { romaji english }
+                    genres
+                    episodes
+                    popularity
+                }
+            }
+        }
+    ",
+    Vars  = _{season: Estacao, seasonYear: Ano, perPage: 20},
+    Corpo = _{query: Query, variables: Vars},
+    catch(
+        (   http_post('https://graphql.anilist.co', json(Corpo), Resp,
+                    [json_object(dict)]),
+            get_dict(data, Resp, Data),
+            Data \= null,
+            get_dict('Page', Data, Page),
+            Page \= null,
+            get_dict(media, Page, MediaList),
+            is_list(MediaList),
+            findall(
+                season_item(Titulo, Generos, Eps, Pop),
+                (   member(M, MediaList),
+                    is_dict(M),
+                    titulo_do_dict(M, Titulo),
+                    (   get_dict(genres, M, GL), is_list(GL) -> Generos = GL ; Generos = [] ),
+                    (   get_dict(episodes, M, E), integer(E) -> Eps = E ; Eps = 0 ),
+                    (   get_dict(popularity, M, P), integer(P) -> Pop = P ; Pop = 0 )
+                ),
+                Candidatos
+            )
+        ),
+        Erro,
+        (   format('Erro ao consultar AniList: ~w~n', [Erro]),
+            fail
+        )
+    ).
+
+% Extrai título em inglês (preferido) ou romaji
+titulo_do_dict(M, Titulo) :-
+    get_dict(title, M, T),
+    (   get_dict(english, T, En), string(En), En \= ""
+    ->  Titulo = En
+    ;   get_dict(romaji, T, Ro), string(Ro)
+    ->  Titulo = Ro
+    ).
+
+exibir_season([], _).
+exibir_season([season_item(Titulo, Generos, Eps, Pop)|Resto], N) :-
+    (   Generos = [G1, G2|_] -> atomic_list_concat([G1, ', ', G2], GStr)
+    ;   Generos = [G1]       -> GStr = G1
+    ;                          GStr = '-'
+    ),
+    (   Eps > 0
+    ->  format('  [~w] ~w  (~w eps | ~w | pop ~D)~n', [N, Titulo, Eps, GStr, Pop])
+    ;   format('  [~w] ~w  (~w | pop ~D)~n', [N, Titulo, GStr, Pop])
+    ),
+    N1 is N + 1,
+    exibir_season(Resto, N1).
 
 
 % Opção 10: Sugerir animes da próxima season
