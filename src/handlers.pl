@@ -47,27 +47,6 @@ criar_perfil(NomeAtom) :-
 
     format('Perfil "~w" criado temporariamente. Será salvo ao sair.~n', [NomeAtom]).
 
-/*
-% Cria um arquivo .pl vazio identificado pelo nome inserido pelo usuário
-criar_perfil(NomeAtom) :-
-    % Cria o caminho para o arquivo .pl com o nome de usuário como identificador
-    atom_concat(NomeAtom, '.pl', NomeArquivo),
-    atom_concat('../profiles/', NomeArquivo, DirArquivo),
-
-    % Abre o arquivo para escrita garantindo o fechamento seguro com setup_call_cleanup
-    setup_call_cleanup(
-        open(DirArquivo, write, Stream),
-        (
-            % Arquivo criado vazio
-            true
-        ),
-        close(Stream)
-    ),
-    nl,
-    write('Perfil criado com sucesso!'), nl
-.
-*/
-
 % Verifica se já existe perfil com o nome de usuário inserido
     % Caso já haja, avisa que já existe perfil com esse nome e volta para o menu principal
     % Caso ainda não haja, chama o predicado de criação de perfil
@@ -501,20 +480,6 @@ tratar_opcao(0) :-
     nl
 .
 
-/*
-% Opção 1: Criar perfil
-tratar_opcao(1) :-
-    write('Insira o nome de usuário: '), nl,
-    read_line_to_string(user_input, NomeString),
-    atom_string(NomeAtom, NomeString),
-
-    atom_concat(NomeAtom, '.pl', NomeArquivo),
-    atom_concat('../profiles/', NomeArquivo, DirArquivo),
-
-    % Verifica se já existe um perfil salvo com esse nome de usuário
-    verificar_arquivo_existente(NomeAtom, NomeArquivo, DirArquivo).
-*/
-
 % Opção 1: Criar perfil
 tratar_opcao(1) :-
     write('Insira o nome de usuário: '), nl,
@@ -530,48 +495,6 @@ tratar_opcao(1) :-
         ),
         criar_perfil(NomeAtom)
     ).
-
-/*
-% Opção 2: Carregar perfil
-tratar_opcao(2) :-
-    write('-------- CARREGAR PERFIL --------'), nl,
-    
-    (   exists_directory('../profiles')
-    ->  directory_files('../profiles', TodosArquivos),
-        include(eh_arquivo_pl, TodosArquivos, Perfis),
-        (   Perfis == []
-        ->  write('Nenhum perfil encontrado.'), nl
-        ;   listar_perfis(Perfis, 1),
-            nl,
-            write('Digite o número do perfil que deseja carregar: '), nl,
-            read_line_to_string(user_input, EscolhaStr),
-            (   number_string(Indice, EscolhaStr),
-                nth1(Indice, Perfis, NomeArquivo)
-            ->  atom_concat('../profiles/', NomeArquivo, CaminhoCompleto),
-                
-                % Limpa os dados e o perfil ativo anterior da memória RAM
-                retractall(assistiu(_, _)),
-                retractall(caminho_perfil_ativo(_)),
-                retractall(perfil_ativo(_)),
-                
-                % Carrega os fatos do arquivo escolhido
-                consult(CaminhoCompleto),
-                
-                
-                % Extrai o nome do perfil (removendo a extensão .pl) e define como ativo
-                file_name_extension(NomePerfil, '.pl', NomeArquivo),
-                assertz(perfil_ativo(NomePerfil)),
-                
-                format('Perfil "~w" carregado com sucesso!~n', [NomePerfil]),
-                salvar_perfil_ativo(CaminhoCompleto)
-            ;   write('Opção inválida.'), nl
-            )
-        )
-    ;   write('Diretório de perfis não encontrado.'), nl
-    ),
-    !,
-    nl.
-*/
 
 % Opção 2: Carregar perfil
 tratar_opcao(2) :-
@@ -715,27 +638,6 @@ tratar_opcao(6) :-
         )
     ).
 
-% Opção 7: Sugestão aleatória
-
-
-% Opção 8: Sugerir animes populares
-tratar_opcao(8):-       
-write('----- ANIMES POPULARES -----'), nl.
-
-consulta_catalogo("                                            % Consulta GraphQL, que pede animes com id, titulo, genero e ano específico de acordo com cada página, e é ordenado por ID
-    query ($page: Int, $perPage: Int){
-        Page(page: $page, perPage: $perPage){
-            pageInfo {hasNextPage}
-            media(type: ANIME, sort: ID){
-                id
-                title { romaji english }
-                genres
-                seasonYear
-            }
-        }
-    }
-").
-
 buscar_pagina(Pagina, Page) :-                                                          % Define o predicado que busca uma página 
     consulta_catalogo(Q),
     Corpo = _{query: Q, variables: _{page: Pagina, perPage: 10}},                           % Define o corpo da requisição, a consulta (query) e os valores das variáveis (página pedida e 10 itens por página)
@@ -762,21 +664,3 @@ media(Id, Media) :-
     length(Notas, Q),
     Media is S/Q.
     
-/* populares(K, Top) :-
-    findall(M-T, 
-        (anime(Id, T, _,_), 
-        num_avaliacoes(Id, Q), Q >= 3, 
-        media(Id, M)), 
-        Pares),
-    sort(0, @>=, Pares, Ordenados),
-    length(Ordenados, Tam),
-    Min is min(K, Tam),
-    length(Top, Min),
-    append(Top, _, Ordenados).
-*/
-
-
-% Opção 9: Sugerir animes da season atual
-
-
-% Opção 10: Sugerir animes da próxima season
