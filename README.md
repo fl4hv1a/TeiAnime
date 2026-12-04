@@ -36,7 +36,7 @@ O sistema transforma as avaliações do usuário em pesos, calcula a afinidade m
 - `tratar_opcao(2)`: lista os arquivos da pasta de perfis, limpa os fatos anteriores e usa `consult/1` para carregar os fatos `assistiu/2` do perfil escolhido.
 - `salvar_anime/2`: verifica se há um perfil ativo e se o anime já foi registrado, e só então adiciona o fato com `assertz`.
 - `salvar_perfil_em_disco/0`: grava, ao sair, todos os fatos `assistiu/2` no arquivo do perfil, que é, portanto, um programa Prolog legível.
-- `tratar_opcao/1`: possui uma cláusula para cada opção do menu.
+- `tratar_opcao/1`: predicado para criação de perfil. Pede que o usuário escreva o nome do perfil e o utiliza pra gerar o caminho de endereço do arquivo.
 - `menu/0`: usa `repeat` para repetir a interação até o usuário digitar 0.
 
 ## 3. Exemplos de consulta
